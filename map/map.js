@@ -5,6 +5,48 @@
  *           공학대학, 커뮤니케이션&컬쳐대학, 총학생회
  */
 
+const CODE_ALPHABET = "23456789CFGHJMPQRVWX";
+
+function decodePlusCodeFallback(codeStr) {
+  if (!codeStr || typeof codeStr !== "string") return null;
+  const cleaned = codeStr.trim().split(/\s+/)[0].toUpperCase();
+  const match = cleaned.match(new RegExp(`^[${CODE_ALPHABET}]{2,8}\\+[${CODE_ALPHABET}]{2,3}$`));
+  if (!match) return null;
+
+  const noPlus = cleaned.replace("+", "");
+  let lat = -90;
+  let lng = -180;
+  let latRes = 20;
+  let lngRes = 20;
+
+  for (let i = 0; i < Math.min(noPlus.length, 10); i += 2) {
+    const latIdx = CODE_ALPHABET.indexOf(noPlus[i]);
+    const lngIdx = CODE_ALPHABET.indexOf(noPlus[i + 1]);
+    if (latIdx < 0 || lngIdx < 0) return null;
+    lat += latIdx * latRes;
+    lng += lngIdx * lngRes;
+    latRes /= 20;
+    lngRes /= 20;
+  }
+
+  return {
+    lat: lat + latRes / 2,
+    lng: lng + lngRes / 2,
+  };
+}
+
+function normalizeWith8Q98(rawCode) {
+  const token = rawCode.trim().split(/\s+/)[0].toUpperCase();
+  if (!token.includes("+")) return token;
+  if (token.startsWith("8Q98")) return token;
+  // 예: 8R2Q+PC (7자) -> 8Q98 + 8R2Q+PC 또는 짧은 코드 처리
+  const plusIndex = token.indexOf("+");
+  const prefix = token.slice(0, plusIndex);
+  const suffix = token.slice(plusIndex);
+  // 4자리 짧은 코드(예: 2Q+PC)면 8Q98 붙이고, 7자리(예: 8R2Q+PC)면 앞에 8Q98 붙임
+  return `8Q98${prefix}${suffix}`;
+}
+
 function resolvePlusCode(codeOrLatLng) {
   if (!codeOrLatLng || typeof codeOrLatLng !== "string") return null;
   const trimmed = codeOrLatLng.trim();
@@ -19,11 +61,13 @@ function resolvePlusCode(codeOrLatLng) {
     };
   }
 
+  const codeOnly = trimmed.split(/\s+/)[0];
+  const withPrefix = normalizeWith8Q98(codeOnly);
+
   if (typeof OpenLocationCode !== "undefined") {
-    const codeOnly = trimmed.split(/\s+/)[0];
     try {
-      if (OpenLocationCode.isFull(codeOnly)) {
-        const area = OpenLocationCode.decode(codeOnly);
+      if (OpenLocationCode.isFull(withPrefix)) {
+        const area = OpenLocationCode.decode(withPrefix);
         return {
           lat: area.latitudeCenter,
           lng: area.longitudeCenter,
@@ -32,7 +76,7 @@ function resolvePlusCode(codeOrLatLng) {
       }
       const refLat = 37.2975;
       const refLng = 126.8355;
-      const fullCode = OpenLocationCode.recoverNearest(codeOnly, refLat, refLng);
+      const fullCode = OpenLocationCode.recoverNearest(withPrefix, refLat, refLng);
       const area = OpenLocationCode.decode(fullCode);
       return {
         lat: area.latitudeCenter,
@@ -40,8 +84,13 @@ function resolvePlusCode(codeOrLatLng) {
         raw: trimmed,
       };
     } catch (e) {
-      return { lat: null, lng: null, raw: trimmed };
+      // fallback으로 진행
     }
+  }
+
+  const decoded = decodePlusCodeFallback(withPrefix);
+  if (decoded) {
+    return { lat: decoded.lat, lng: decoded.lng, raw: trimmed };
   }
 
   return { lat: null, lng: null, raw: trimmed };
@@ -306,7 +355,7 @@ const stores = [
   { name: "썬더커피", org: "첨단융합대학", category: "카페", plusCode: resolvePlusCode("8R2Q+GP"), benefit: "음료 4잔 주문 시 venti size 아메리카노 1잔 제공 (더치페이 가능, 테이크 아웃 시 가능)" },
   { name: "오멜트", org: "첨단융합대학", category: "카페", plusCode: resolvePlusCode("8R2R+PF"), benefit: "음료 구매 시 매장 취식 500원, 테이크 아웃 1000원 할인 / 음료와 디저트 구매 시 매장 취식 1000원, 테이크 아웃 1500원 할인" },
   { name: "UP플레이스", org: "첨단융합대학", category: "카페", plusCode: resolvePlusCode("8R2Q+2M"), benefit: "테이크 아웃 음료 전체 500원 할인 or 홀 내에서 아메리카노 (사이즈 무관) 500원 할인 (중복 가능)" },
-  { name: "이스턴문", org: "첨단융합대학", category: "카페", plusCode: resolvePlusCode("8R2Q+7W"), benefit: "12~17시 인당 500원 할인 / 17시 이후 주류메뉴 4개 이상 주문 시 감자칩 1개 제공 (스토리 태그 후 공유 or 영수증 리뷰 시)" },
+  { name: "이스턴문", org: "첨단융합대학", category: "카페", plusCode: resolvePlusCode("8R2Q+7W"), benefit: "12~17시 인당 500원 할인 / 17시 이후 주류 메뉴 4개 이상 주문 시 감자칩 1개 제공 (스토리 태그 후 공유 or 영수증 리뷰 시)" },
   { name: "카페 디캔바스", org: "첨단융합대학", category: "카페", plusCode: resolvePlusCode("8R3W+C6"), benefit: "아메리카노 주문 시 500원 할인" },
   { name: "로드락비어", org: "첨단융합대학", category: "주류", plusCode: resolvePlusCode("8R2Q+95"), benefit: "18시 이전 방문 시 음료 2캔 or 생맥주 1잔 제공" },
   { name: "만취", org: "첨단융합대학", category: "주류", plusCode: resolvePlusCode("8R2Q+FR"), benefit: "3인 이상 테이블 (1인 1병) 라면 또는 우동 제공 / 4인 이상 테이블 파인애플 샤베트 1개 제공" },
@@ -325,12 +374,13 @@ const stores = [
   { name: "탕화쿵푸", org: "첨단융합대학", category: "식당", plusCode: resolvePlusCode("8R2Q+95"), benefit: "2인 이상 방문 시 음료 제공 (탄산, 중국음료) or 주류 한 병 2,000원 할인 / 마라탕 12,000원 이상 주문 시 꼬치 1개 서비스 (중복 적용 불가)" },
   { name: "동양솥밥", org: "첨단융합대학", category: "식당", plusCode: resolvePlusCode("8R2Q+79"), benefit: "4인 이상 방문 시 계절에 맞는 사이드 메뉴 제공 (학생증 지참, 카카오톡 채널 추가)" },
   { name: "홍성 마라미방", org: "첨단융합대학", category: "식당", plusCode: resolvePlusCode("7RXQ+V8"), benefit: "3인 이상 테이블에 음료수 하나 제공 or 10,000원 이상 현금 결제 시 5% 할인" },
+
   // [공학대학]
   { name: "담결", org: "공학대학", category: "식당", plusCode: resolvePlusCode("8R2Q+39 안산시 경기도"), benefit: "리뷰 작성 시 음료 2인당 1개 제공 (자체 리뷰 이벤트와 중복 가능)" },
   { name: "빈틈", org: "공학대학", category: "카페", plusCode: resolvePlusCode("8RHV+8M 안산시 경기도"), benefit: "음료 + 디저트 주문 시 500원 할인" },
   { name: "스튜디오 지금 필라테스", org: "공학대학", category: "기타", plusCode: resolvePlusCode("8R2P+WV 안산시 경기도"), benefit: "등록 5% 할인 (재등록 2회까지, 총 3회 적용)" },
   { name: "쓰리파스타", org: "공학대학", category: "식당", plusCode: resolvePlusCode("8R2Q+CC 안산시 경기도"), benefit: "2인 이상 방문시 음료 1개 무료, 현금 결제 시 인당 금액 일부 할인 (중복 가능)" },
-  { name: "91콩삼", org: "공학대학", category: "식당", plusCode: resolvePlusCode("7RXQ+XX 안산시 경기도"), benefit: "4인 이상 테이블 당 우동/당면사리 중  택1 제공" },
+  { name: "91콩삼", org: "공학대학", category: "식당", plusCode: resolvePlusCode("7RXQ+XX 안산시 경기도"), benefit: "4인 이상 테이블 당 우동/당면사리 중 택1 제공" },
   { name: "청학칡냉면", org: "공학대학", category: "식당", plusCode: resolvePlusCode("8R2R+G2 안산시 경기도"), benefit: "1. 25000원 이상 결제 시 음료 1캔 제공 2. 4인 이상 방문&만두 주문 시 만두 추가 제공 3. 5만원 이상 결제 시 만두&사리 or 음료 1캔 제공" },
   { name: "트라이뽀티", org: "공학대학", category: "카페", plusCode: resolvePlusCode("7RXQ+PG 안산시 경기도"), benefit: "8천원 이상 구매 시 500원 할인" },
   { name: "레드버튼 고잔점", org: "공학대학", category: "기타", plusCode: resolvePlusCode("8R9Q+92 안산시 경기도"), benefit: "음식&음료 10% 할인" },
@@ -362,16 +412,16 @@ const stores = [
   { name: "썬더커피", org: "공학대학", category: "카페", plusCode: resolvePlusCode("8R2Q+GP 안산시 경기도"), benefit: "음료 4잔 이상 주문 시 아이스 아메리카노 벤티 사이즈 1개 증정( 더치페이 가능)" },
   { name: "아로하", org: "공학대학", category: "카페", plusCode: resolvePlusCode("8R3P+5P 안산시 경기도"), benefit: "커피 메뉴 10% 할인, 그 외 메뉴 5% 할인" },
   { name: "어반플레이스", org: "공학대학", category: "카페", plusCode: resolvePlusCode("8R2Q+2M 안산시 경기도"), benefit: "테이크아웃 시 전 음료 500원 할인, 홀 이용 시 아메리카노 500원 할인" },
-  { name: "오멜트", org: "공학대학", category: "카페", plusCode: resolvePlusCode("8R2R+PF 안산시 경기도"), benefit: "1. 음료 매장 취식 시 500원 할인  2. 음료 테이크 아웃 시 1000원 할인 3. 디저트 + 음료 매장 취식 시 1000원 할인 4. 음료 + 디저트 테이크 아웃 시 1500원 할인" },
+  { name: "오멜트", org: "공학대학", category: "카페", plusCode: resolvePlusCode("8R2R+PF 안산시 경기도"), benefit: "1. 음료 매장 취식 시 500원 할인 2. 음료 테이크 아웃 시 1000원 할인 3. 디저트 + 음료 매장 취식 시 1000원 할인 4. 음료 + 디저트 테이크 아웃 시 1500원 할인" },
   { name: "오쏘커피", org: "공학대학", category: "카페", plusCode: resolvePlusCode("8R2R+C7 안산시 경기도"), benefit: "테이크아웃 시 500원 할인" },
   { name: "오얏리커피", org: "공학대학", category: "카페", plusCode: resolvePlusCode("8R2P+WM 안산시 경기도"), benefit: "음료 500원 할인 (인원 무관)" },
   { name: "워터킹 커피 로스터스", org: "공학대학", category: "카페", plusCode: resolvePlusCode("7RXQ+PC 안산시 경기도"), benefit: "음료(병음료 제외) 500원 할인 (점심시간 12:00- 14:00 제외) (중복할인 및 포인트 적립 불가)" },
   { name: "이스턴문", org: "공학대학", category: "카페", plusCode: resolvePlusCode("8R2Q+7W 안산시 경기도"), benefit: "1. 12시~17시 인당 음료 500원 할인 2. 17시 이후 주류 메뉴 4잔 이상 주문 시 감자칩 1개 제공 (중복불가)" },
   { name: "카페미올루", org: "공학대학", category: "카페", plusCode: resolvePlusCode("8R2R+RM 안산시 경기도"), benefit: "음료 전 메뉴 500원 할인" },
   { name: "코이노커피", org: "공학대학", category: "카페", plusCode: resolvePlusCode("8R2Q+RF 안산시 경기도"), benefit: "학생증 제시 시 인당 500원 할인" },
-  { name: "코지홀리데이", org: "공학대학", category: "카페", plusCode: resolvePlusCode("7RXQ+RC 안산시 경기도"), benefit: "4인 이상 테이크아웃 주문 시  1000원 추가 할인, 음료/베이커리 구매 시 현금(계좌) 결제 시 음료 10% 할인" },
+  { name: "코지홀리데이", org: "공학대학", category: "카페", plusCode: resolvePlusCode("7RXQ+RC 안산시 경기도"), benefit: "4인 이상 테이크아웃 주문 시 1000원 추가 할인, 음료/베이커리 구매 시 현금(계좌) 결제 시 음료 10% 할인" },
   { name: "투썸플레이스", org: "공학대학", category: "카페", plusCode: resolvePlusCode("8R3P+5G 안산시 경기도"), benefit: "15000원 이상 주문 시 10% 할인" },
-  { name: "헤브론", org: "공학대학", category: "카페", plusCode: resolvePlusCode("8R2P+QQ 안산시 경기도"), benefit: "만원의 행복 세트 1000원 할인 or  음료 500원 할인" },
+  { name: "헤브론", org: "공학대학", category: "카페", plusCode: resolvePlusCode("8R2P+QQ 안산시 경기도"), benefit: "만원의 행복 세트 1000원 할인 or 음료 500원 할인" },
   { name: "후식집", org: "공학대학", category: "카페", plusCode: resolvePlusCode("8R2R+M7 안산시 경기도"), benefit: "현금 or 계좌이체 시 5% 할인" },
   { name: "올리바샌드위치", org: "공학대학", category: "식당", plusCode: resolvePlusCode("8R2Q+GM 안산시 경기도"), benefit: "8천원 이상 구매 시 탄산 1캔 제공" },
   { name: "원조감자탕 일미집", org: "공학대학", category: "식당", plusCode: resolvePlusCode("8R2R+8H 안산시 경기도"), benefit: "2인 이상 방문 시, 1인 1식사 (백반) 주문 시 펩시제로 355ml 한 캔 제공, 감자탕 (중) 이상 주문 시 볶음밥 or 사리 중 택1 제공 (중복 불가)" },
@@ -470,7 +520,7 @@ const stores = [
   { name: "데드레빗 안산고잔점", org: "총학생회", category: "식당", plusCode: resolvePlusCode("8R7H+67 안산시 경기도"), benefit: "칵테일 2잔 이상 주문 시, 시그니처 디저트 무료 제공, 위스키 입문 패키지 25% 할인, 캠퍼스 라운지 대관 : 시간당 35,000원 > 학생 우대가 20,000원(4인 기준)" },
   { name: "준오헤어 안상중앙 2호점", org: "총학생회", category: "뷰티", plusCode: resolvePlusCode("8R9P+F6 안산시 경기도"), benefit: "전체 시술 시 20% 할인, 트리트먼트 서비스제공(부분시술, 드라이, 커트 제외), 커트, 드라이, 부분시술 포토리뷰작성&페이 결제시 5000원 할인, 위 사항 모두 네이버 예약 시 할인 가능" },
   { name: "백금당", org: "총학생회", category: "카페", plusCode: resolvePlusCode("8R7W+6F 안산시 경기도"), benefit: "결제 금액의 10% 할인" },
-  { name: "봄날의 서재 안산중앙역점", org: "총학생회", category: "스터디카페", plusCode: resolvePlusCode("8R9P+57 안산시 경기도"), benefit: "4,8주 정기권 구매 시, 각 5, 10일 기간 연장, 30/50/100시간 정기권 구매 시, 시간 10% 연장, 제휴 이용 방법 : 키오스크로 이용권 구매, 사장님께 메시지로 학생증과 영수증 사진 전송, 키오스크 위 cctv  3초간 쳐다보기(신원 확인용)" },
+  { name: "봄날의 서재 안산중앙역점", org: "총학생회", category: "스터디카페", plusCode: resolvePlusCode("8R9P+57 안산시 경기도"), benefit: "4,8주 정기권 구매 시, 각 5, 10일 기간 연장, 30/50/100시간 정기권 구매 시, 시간 10% 연장, 제휴 이용 방법 : 키오스크로 이용권 구매, 사장님께 메시지로 학생증과 영수증 사진 전송, 키오스크 위 cctv 3초간 쳐다보기(신원 확인용)" },
   { name: "젠젠 안산중앙점", org: "총학생회", category: "카페", plusCode: resolvePlusCode("8R9Q+FC 안산시 경기도"), benefit: "결제 금액의 20% 할인, 젠젠 안산중앙점 인스타그램 계정을 태그한 스토리 업로드 후 크림 팬케이크류 주문 시, 아이스아메리카노 1잔 제공(차액 지불 시 다른 음료로 변경 가능)" },
   { name: "한양베이커리", org: "총학생회", category: "카페", plusCode: resolvePlusCode("7RWP+7V 안산시 경기도"), benefit: "행사 상품 제외 빵 2개 이상 구매 시, 결제 금액의 10% 할인" },
   { name: "딥다이브", org: "총학생회", category: "카페", plusCode: resolvePlusCode("8R9Q+FJ 안산시 경기도"), benefit: "결제 금액의 10% 할인" },
@@ -520,19 +570,226 @@ function getMappableStores(list = stores) {
   );
 }
 
-function renderStoreMarkers(mapInstance, list = stores, onSelectStore) {
+let googleMapInstance = null;
+let googleMarkers = [];
+let sharedInfoWindow = null;
+
+function initGoogleMap(elementId = "map", list = stores, onSelectStore) {
+  const mapEl = document.getElementById(elementId);
+  if (!mapEl || typeof google === "undefined" || !google.maps) {
+    return null;
+  }
+
+  if (!googleMapInstance) {
+    googleMapInstance = new google.maps.Map(mapEl, {
+      center: { lat: 37.2975, lng: 126.8355 },
+      zoom: 16,
+    });
+    sharedInfoWindow = new google.maps.InfoWindow();
+  }
+
+  renderStoreMarkers(googleMapInstance, list, onSelectStore);
+  return googleMapInstance;
+}
+
+function initMap() {
+  initGoogleMap("map", stores);
+}
+
+if (typeof window !== "undefined") {
+  window.initMap = initMap;
+  window.initGoogleMap = initGoogleMap;
+}
+
+function groupStoresByPosition(list = stores) {
   const mappable = getMappableStores(list);
-  const markers = mappable.map((store) => {
-    const markerData = {
-      store,
-      position: { lat: store.plusCode.lat, lng: store.plusCode.lng },
-    };
-    if (typeof onSelectStore === "function") {
-      markerData.onClick = () => onSelectStore(store);
+  const groupsMap = new Map();
+
+  mappable.forEach((store) => {
+    const lat = store.plusCode.lat;
+    const lng = store.plusCode.lng;
+    const key = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+
+    if (!groupsMap.has(key)) {
+      groupsMap.set(key, {
+        key,
+        basePosition: { lat, lng },
+        stores: [],
+      });
     }
-    return markerData;
+    groupsMap.get(key).stores.push(store);
   });
-  return { count: markers.length, markers, skippedCount: list.length - mappable.length };
+
+  return {
+    groups: Array.from(groupsMap.values()),
+    skippedCount: list.length - mappable.length,
+  };
+}
+
+function buildGroupInfoHtml(groupStores) {
+  const itemsHtml = groupStores
+    .map(
+      (s) => `
+        <div style="padding:6px 0;border-bottom:1px solid #eee;">
+          <div><strong>${s.name}</strong> <span style="color:#666;font-size:12px;">(${s.org} · ${s.category})</span></div>
+          <div style="font-size:12px;margin-top:2px;">${s.benefit}</div>
+        </div>
+      `
+    )
+    .join("");
+
+  return `
+    <div style="max-width:280px;max-height:220px;overflow-y:auto;padding:2px 4px;">
+      <div style="font-size:12px;font-weight:bold;margin-bottom:4px;">
+        이 위치 제휴업체 (${groupStores.length}건)
+      </div>
+      ${itemsHtml}
+    </div>
+  `;
+}
+
+function buildGroupTitle(groupStores) {
+  const byStoreName = new Map();
+
+  groupStores.forEach((s) => {
+    const cleanName = s.name.trim();
+    if (!byStoreName.has(cleanName)) {
+      byStoreName.set(cleanName, new Set());
+    }
+    if (s.org) {
+      byStoreName.get(cleanName).add(s.org.trim());
+    }
+  });
+
+  return Array.from(byStoreName.entries())
+    .map(([name, orgSet]) => {
+      const orgs = Array.from(orgSet);
+      return orgs.length > 0 ? `${name} (${orgs.join(", ")})` : name;
+    })
+    .join(" / ");
+}
+
+function normalizeForMerge(text = "") {
+  return String(text)
+    .toLowerCase()
+    .replace(/take\s*out/g, "테이크아웃")
+    .replace(/(\d+)만\s*원/g, (_, num) => `${Number(num) * 10000}원`)
+    .replace(/(\d+),(\d+)/g, "$1$2")
+    .replace(/(제공|테이블당|테이블\s*당|이상\s*주문\s*시)/g, "")
+    .replace(/[^가-힣a-z0-9]/g, "");
+}
+
+function buildGroupInfoHtml(groupStores) {
+  const mergedMap = new Map();
+
+  groupStores.forEach((s) => {
+    const cleanName = (s.name || "").trim();
+    const cleanBenefit = (s.benefit || "").trim();
+    const cleanCategory = (s.category || "").trim();
+    const cleanOrg = (s.org || "").trim();
+    const key = `${cleanName}__${cleanBenefit}`;
+
+    if (!mergedMap.has(key)) {
+      mergedMap.set(key, {
+        name: cleanName,
+        benefit: cleanBenefit,
+        category: cleanCategory,
+        orgs: [],
+      });
+    }
+
+    const entry = mergedMap.get(key);
+    if (cleanOrg && !entry.orgs.includes(cleanOrg)) {
+      entry.orgs.push(cleanOrg);
+    }
+    if (!entry.category && cleanCategory) {
+      entry.category = cleanCategory;
+    }
+  });
+
+  const mergedList = Array.from(mergedMap.values());
+
+  const itemsHtml = mergedList
+    .map((item) => {
+      const orgText = item.orgs.join(", ");
+      const metaText = [orgText, item.category].filter(Boolean).join(" · ");
+      return `
+        <div style="padding:6px 0;border-bottom:1px solid #eee;">
+          <div>
+            <strong>${item.name}</strong>
+            ${metaText ? `<span style="color:#666;font-size:12px;">(${metaText})</span>` : ""}
+          </div>
+          <div style="font-size:12px;margin-top:2px;">${item.benefit}</div>
+        </div>
+      `;
+    })
+    .join("");
+
+  return `
+    <div style="max-width:280px;max-height:220px;overflow-y:auto;padding:2px 4px;">
+      <div style="font-size:12px;font-weight:bold;margin-bottom:4px;">
+        이 위치 제휴업체 (${mergedList.length}건)
+      </div>
+      ${itemsHtml}
+    </div>
+  `;
+}
+
+function renderStoreMarkers(mapInstance, list = stores, onSelectStore) {
+  const { groups, skippedCount } = groupStoresByPosition(list);
+
+  if (typeof googleMarkers !== "undefined" && googleMarkers.length > 0) {
+    googleMarkers.forEach((m) => m.setMap(null));
+    googleMarkers = [];
+  }
+
+  const markers = [];
+
+  groups.forEach((group) => {
+    const position = { ...group.basePosition };
+    const primaryStore = group.stores[0];
+    const fullTitle = buildGroupTitle(group.stores);
+
+    const markerData = {
+      store: primaryStore,
+      stores: group.stores,
+      position,
+    };
+
+    if (mapInstance && typeof google !== "undefined" && google.maps) {
+      const gMarker = new google.maps.Marker({
+        position,
+        map: mapInstance,
+        title: fullTitle,
+      });
+
+      gMarker.addListener("click", () => {
+        if (typeof sharedInfoWindow !== "undefined" && sharedInfoWindow) {
+          sharedInfoWindow.setContent(buildGroupInfoHtml(group.stores));
+          sharedInfoWindow.open(mapInstance, gMarker);
+        }
+        if (typeof onSelectStore === "function") {
+          onSelectStore(primaryStore, group.stores);
+        }
+      });
+
+      googleMarkers.push(gMarker);
+      markerData.marker = gMarker;
+    }
+
+    if (typeof onSelectStore === "function") {
+      markerData.onClick = () => onSelectStore(primaryStore, group.stores);
+    }
+
+    markers.push(markerData);
+  });
+
+  return {
+    count: markers.length,
+    groupCount: groups.length,
+    markers,
+    skippedCount,
+  };
 }
 
 if (typeof module !== "undefined" && module.exports) {
@@ -541,6 +798,8 @@ if (typeof module !== "undefined" && module.exports) {
     resolvePlusCode,
     filterStores,
     getMappableStores,
+    initGoogleMap,
+    initMap,
     renderStoreMarkers,
   };
 }
