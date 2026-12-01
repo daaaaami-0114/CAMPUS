@@ -1,0 +1,769 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>한양대학교 ERICA 제휴 맵 (Google Maps)</title>
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Pretendard', 'Apple SD Gothic Neo', sans-serif;
+      color: #333;
+    }
+
+    /* 상단 필터바 - 기존 디자인 유지 */
+    #filter-bar {
+      height: 70px;
+      background: #003666;
+      color: white;
+      display: flex;
+      align-items: center;
+      padding: 0 20px;
+      gap: 15px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.15);
+      z-index: 10;
+      position: relative;
+    }
+
+    #filter-bar h2 {
+      font-size: 18px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .select-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .select-group label {
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    select {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: none;
+      font-size: 14px;
+      outline: none;
+      cursor: pointer;
+      background-color: #ffffff;
+      color: #333;
+    }
+
+    /* 지도 영역 - 기존 크기 유지 */
+    #map {
+      width: 100vw;
+      height: calc(100vh - 70px);
+    }
+
+    /* Google InfoWindow에 기존 카드 디자인 적용 */
+    .benefit-card {
+      width: 280px;
+      padding: 16px;
+      background: #ffffff;
+      border-radius: 12px;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .benefit-card .header-tag {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #fff;
+      margin-bottom: 6px;
+    }
+
+    .benefit-card h3 {
+      font-size: 16px;
+      color: #003666;
+      margin-bottom: 2px;
+    }
+
+    .benefit-card .category {
+      font-size: 12px;
+      color: #666;
+      margin-bottom: 10px;
+    }
+
+    .benefit-card .info-section {
+      border-top: 1px solid #eee;
+      padding-top: 8px;
+      margin-top: 6px;
+    }
+
+    .benefit-card .info-title {
+      font-weight: 700;
+      color: #111;
+      margin-bottom: 2px;
+    }
+
+    .benefit-card .benefit-text {
+      color: #e63946;
+      font-weight: 700;
+      font-size: 14px;
+    }
+
+    .benefit-card .condition-text {
+      color: #555;
+    }
+
+    .benefit-card .period-text {
+      color: #888;
+      font-size: 11px;
+    }
+
+    /* 소속 주체별 태그 색상 - 기존 값 유지 */
+    .tag-총학생회 { background-color: #e63946; }
+    .tag-단과대 { background-color: #2a9d8f; }
+    .tag-학과 { background-color: #457b9d; }
+    .tag-동아리 { background-color: #f4a261; }
+  </style>
+
+  <!-- Plus Code를 지도 좌표로 변환 -->
+  <script src="https://cdn.jsdelivr.net/gh/google/open-location-code@2afe39f1809d1e51786e585d426c968c598aa5f9/js/src/openlocationcode.js"></script>
+</head>
+
+<body>
+
+  <!-- 기존 필터바 유지 -->
+  <div id="filter-bar">
+    <h2>ERICA 제휴 맵</h2>
+
+    <a href="./benefits.html"
+       style="display:inline-block; padding:8px 14px; background:#fff; color:#003666; border-radius:6px; font-size:14px; font-weight:700; text-decoration:none; white-space:nowrap;">
+      지도 외 제휴정보
+    </a>
+
+    <div class="select-group">
+      <label for="main-category">소속 분류:</label>
+      <select id="main-category">
+        <option value="ALL">전체 보기</option>
+        <option value="총학생회">총학생회</option>
+        <option value="단과대">단과대</option>
+      </select>
+    </div>
+
+    <div class="select-group">
+      <label for="sub-category">하위 항목:</label>
+      <select id="sub-category" disabled>
+        <option value="ALL">전체 항목</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- 지도 영역 -->
+  <div id="map"></div>
+
+  <script>
+    // -------------------------------------------------------
+    // 1. 제휴 가게 데이터 및 지도 상태
+    // -------------------------------------------------------
+
+    let partners = [];
+    let map;
+    let currentMarkers = [];
+    let currentInfoWindow = null;
+
+    let AdvancedMarkerElement;
+    let PinElement;
+
+    // 단체 유형별 색상
+    const orgColors = {
+      "총학생회": "#e63946",
+      "단과대": "#2a9d8f",
+      "학과": "#457b9d",
+      "동아리": "#f4a261"
+    };
+
+    const orgLabels = {
+      "총학생회": "총",
+      "단과대": "단",
+      "학과": "학",
+      "동아리": "동"
+    };
+
+    const mainSelect = document.getElementById("main-category");
+    const subSelect = document.getElementById("sub-category");
+
+    // CSV 내용이 정보창의 HTML 구조를 변경하지 않도록 처리
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      })[char]);
+    }
+
+    // -------------------------------------------------------
+    // 2. CSV 데이터 불러오기
+    // -------------------------------------------------------
+
+    async function loadPartnerData() {
+      const files = [
+        ["총학생회 제휴", "총학생회"],
+        ["공학대학제휴.txt", "공학대학"],
+        ["소프트융합대학제휴.txt", "소프트융합대학"],
+        ["첨단융합대학제휴.txt", "첨단융합대학"],
+        ["글로벌문화통상대학제휴.txt", "글로벌문화통상대학"],
+        ["커뮤니케이션&컬쳐대학제휴.txt", "커뮤니케이션&컬쳐대학"],
+        ["경상대학제휴.txt", "경상대학"],
+        ["디자인대학제휴.txt", "디자인대학"],
+        ["약학대학제휴.txt", "약학대학"],
+        ["예체능대학제휴.txt", "예체능대학"],
+        ["LIONS칼리지제휴.txt", "LIONS칼리지"]
+      ];
+    
+      if (!window.OpenLocationCode) {
+        throw new Error("Plus Code 변환 코드를 불러오지 못했습니다.");
+      }
+    
+      const categories = new Set([
+        "식당", "카페", "술집", "주류", "기타", "여가", "생활",
+        "교육", "의료", "뷰티", "복지", "스포츠", "스터디카페"
+      ]);
+    
+      // TXT에 적힌 위도·경도 또는 Plus Code 읽기
+      function readPosition(text) {
+        const coord = text.match(
+          /\[\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*\]/
+        );
+    
+        if (coord) {
+          const lat = Number(coord[1]);
+          const lng = Number(coord[2]);
+    
+          if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+            return { lat, lng, token: coord[0] };
+          }
+    
+          return null;
+        }
+    
+        const found = text.match(
+          /[23456789CFGHJMPQRVWX0]{2,8}\+[23456789CFGHJMPQRVWX]{2,7}/i
+        );
+    
+        if (!found) return null;
+    
+        const olc = window.OpenLocationCode;
+        let full = found[0].toUpperCase();
+    
+        if (olc.isShort(full)) {
+          // 지역명이 없는 짧은 코드는 이 자료의 기준 지역인 ERICA 사용
+          const ref = /서울/.test(text)
+            ? [37.5665, 126.9780]
+            : /수원/.test(text)
+              ? [37.2636, 127.0286]
+              : [37.2972, 126.8350];
+    
+          full = olc.recoverNearest(full, ref[0], ref[1]);
+        }
+    
+        if (!olc.isFull(full)) return null;
+    
+        const area = olc.decode(full);
+    
+        return {
+          lat: area.latitudeCenter,
+          lng: area.longitudeCenter,
+          token: found[0]
+        };
+      }
+    
+      const results = await Promise.all(
+        files.map(async ([file, orgName]) => {
+          const response = await fetch("./" + encodeURIComponent(file));
+    
+          if (!response.ok) {
+            throw new Error(file + " 읽기 실패: " + response.status);
+          }
+    
+          const text = (await response.text()).replace(/^\uFEFF/, "");
+          const records = [];
+    
+          let category = "기타";
+          let current = null;
+    
+          for (const raw of text.split(/\r?\n/)) {
+            const line = raw.trim();
+    
+            if (!line) continue;
+    
+            // 별도 줄에 적힌 업종 처리
+            if (categories.has(line)) {
+              category = line === "주류" ? "술집" : line;
+              current = null;
+              continue;
+            }
+    
+            // 1. / 1) / 9-1) 등의 번호 제거
+            const clean = line.replace(/^\d+(?:-\d+)?[.)]\s*/, "");
+            const entry = clean.match(/^(.+?)\s+-\s*(.*)$/);
+    
+            if (entry) {
+              let name = entry[1].trim();
+              let kind = category;
+    
+              const tag = name.match(/\(([^()]*)\)\s*$/);
+    
+              if (tag && categories.has(tag[1])) {
+                kind = tag[1] === "주류" ? "술집" : tag[1];
+                name = name.slice(0, tag.index).trim();
+              }
+    
+              current = {
+                name,
+                category: kind,
+                body: entry[2],
+                file,
+                orgName
+              };
+    
+              records.push(current);
+            } else if (current) {
+              // 여러 줄로 적힌 혜택을 앞 항목에 이어 붙이기
+              current.body += "\n" + line;
+            }
+          }
+    
+          return records.map(item => {
+            // 원자료에서 두 업체가 한 줄에 합쳐진 항목은 별도 확인
+            const ambiguous =
+              item.name === "에비수" &&
+              item.body.includes("신전떡볶이 -");
+    
+            const pos = ambiguous ? null : readPosition(item.body);
+            let benefit = item.body;
+    
+            if (pos) {
+              benefit = benefit
+                .replace(
+                  /\[[^\]]*\]/g,
+                  part => part.includes(pos.token) ? "" : part
+                )
+                .replace(pos.token, "")
+                .trim();
+            }
+    
+            return {
+              ...item,
+    
+              // 업체명과 좌표가 같은 제휴를 같은 마커로 묶기
+              id:
+                item.name.replace(/\s+/g, "") + "|" +
+                (pos
+                  ? pos.lat.toFixed(6) + "," + pos.lng.toFixed(6)
+                  : item.file),
+    
+              lat: pos ? pos.lat : null,
+              lng: pos ? pos.lng : null,
+    
+              orgType:
+                item.orgName === "총학생회" ? "총학생회" : "단과대",
+    
+              benefit,
+              condition: "위 혜택 내용의 조건을 확인하세요.",
+              period: "TXT 원문에 별도 기간 표기 없음"
+            };
+          });
+        })
+      );
+    
+      const all = results.flat();
+    
+      // 좌표가 있는 제휴만 지도에 표시
+      partners = all.filter(
+        item => item.lat !== null && item.lng !== null
+      );
+    
+      // 위치가 없는 항목은 별도로 보관
+      window.unmappedPartners = all.filter(
+        item => item.lat === null || item.lng === null
+      );
+    
+      console.info(
+        "지도 표시 제휴:", partners.length,
+        "위치 확인 필요:", window.unmappedPartners.length
+      );
+    
+      updateSubCategories();
+    }
+    // -------------------------------------------------------
+    // 3. Google Maps 초기화
+    // -------------------------------------------------------
+
+    async function initMap() {
+      function startCurrentLocation() {
+        if (!window.isSecureContext || !navigator.geolocation) {
+          console.warn("현재 위치를 사용하려면 HTTPS와 위치 기능이 필요합니다.");
+          return;
+        }
+      
+        // 현위치를 표시할 파란 점
+        const dot = document.createElement("div");
+        dot.style.cssText =
+          "width:18px;height:18px;border-radius:50%;background:#4285f4;" +
+          "border:3px solid white;box-shadow:0 0 6px rgba(0,0,0,0.35);";
+      
+        const userMarker = new AdvancedMarkerElement({
+          map: map,
+          title: "내 현재 위치",
+          zIndex: 1000,
+          anchorLeft: "-50%",
+          anchorTop: "-50%"
+        });
+      
+        userMarker.append(dot);
+      
+        let watchId = null;
+        let firstLocation = true;
+      
+        function beginWatching() {
+          if (watchId !== null) return;
+      
+          watchId = navigator.geolocation.watchPosition(
+            position => {
+              const location = {
+                lat: position.coords.latitude,
+                lng: position.coords.longitude
+              };
+      
+              userMarker.position = location;
+      
+              // 처음 한 번만 내 위치로 화면 이동
+              if (firstLocation) {
+                map.panTo(location);
+                firstLocation = false;
+              }
+            },
+            error => {
+              console.warn(
+                "현재 위치를 가져오지 못했습니다:",
+                error.message
+              );
+            },
+            {
+              enableHighAccuracy: true,
+              timeout: 15000,
+              maximumAge: 10000
+            }
+          );
+        }
+      
+        beginWatching();
+      
+        // 페이지를 나가면 위치 추적 중지
+        window.addEventListener("pagehide", () => {
+          if (watchId !== null) {
+            navigator.geolocation.clearWatch(watchId);
+            watchId = null;
+          }
+        });
+      
+        // 뒤로가기로 페이지가 복원되면 위치 추적 재개
+        window.addEventListener("pageshow", event => {
+          if (event.persisted) beginWatching();
+        });
+      }
+      try {
+        const [mapsLibrary, markerLibrary] = await Promise.all([
+          google.maps.importLibrary("maps"),
+          google.maps.importLibrary("marker")
+        ]);
+
+        AdvancedMarkerElement =
+          markerLibrary.AdvancedMarkerElement;
+
+        PinElement = markerLibrary.PinElement;
+
+        // 한양대학교 ERICA 주변 지도
+        map = new mapsLibrary.Map(
+          document.getElementById("map"),
+          {
+            center: {
+              lat: 37.2972,
+              lng: 126.8350
+            },
+            zoom: 16,
+
+            // 테스트용 지도 ID
+            // 배포 시 본인 Google Cloud 지도 ID 권장
+            mapId: "DEMO_MAP_ID"
+          }
+        );
+
+        currentInfoWindow = new mapsLibrary.InfoWindow();
+
+        // 현위치 표시 시작
+        startCurrentLocation();
+
+        // txt 불러오기
+        await loadPartnerData();
+
+        // 마커 표시
+        filterAndRender();
+
+      } catch (error) {
+        console.error("지도 초기화 오류:", error);
+
+        alert(
+          "지도를 불러오지 못했습니다.\n" +
+          "Google Maps API 설정과 TXT 파일, Plus Code 라이브러리를 확인하세요."
+        );
+      }
+    }
+
+    // -------------------------------------------------------
+    // 4. CSV 기반 하위 카테고리 생성
+    // -------------------------------------------------------
+
+    function updateSubCategories() {
+      const selectedMain = mainSelect.value;
+
+      subSelect.innerHTML =
+        '<option value="ALL">전체 항목</option>';
+
+      if (selectedMain === "ALL") {
+        subSelect.disabled = true;
+        return;
+      }
+
+      subSelect.disabled = false;
+
+      // CSV에 존재하는 제휴 단체명 자동 추출
+      const names = [
+        ...new Set(
+          partners
+            .filter(item => item.orgType === selectedMain)
+            .map(item => item.orgName)
+        )
+      ].sort((a, b) => a.localeCompare(b, "ko"));
+
+      names.forEach(name => {
+        const option = document.createElement("option");
+        option.value = name;
+        option.textContent = name;
+        subSelect.appendChild(option);
+      });
+    }
+
+    // -------------------------------------------------------
+    // 5. 정보창 HTML 생성
+    // -------------------------------------------------------
+
+    function makeInfoWindowContent(store) {
+      const first = store.partnerships[0];
+
+      const additionalCount =
+        store.partnerships.length - 1;
+
+      // 동일 가게가 여러 단체와 제휴할 수도 있음
+      const benefitSections = store.partnerships.map(p => `
+        <div class="info-section">
+
+          ${store.partnerships.length > 1 ? `
+            <span class="header-tag tag-${p.orgType}">
+              ${escapeHtml(p.orgType)} |
+              ${escapeHtml(p.orgName)}
+            </span>
+          ` : ""}
+
+          <div class="info-title">🎁 제휴 혜택</div>
+          <div class="benefit-text">
+            ${escapeHtml(p.benefit)}
+          </div>
+
+          <div class="info-title">📋 적용 조건</div>
+          <div class="condition-text">
+            ${escapeHtml(p.condition)}
+          </div>
+
+          <div class="info-title">📅 제휴 기간</div>
+          <div class="period-text">
+            ${escapeHtml(p.period)}
+          </div>
+
+        </div>
+      `).join("");
+
+      return `
+        <div class="benefit-card">
+
+          <span class="header-tag tag-${first.orgType}">
+            ${escapeHtml(first.orgType)} |
+            ${escapeHtml(first.orgName)}
+            ${additionalCount > 0
+              ? `외 ${additionalCount}건`
+              : ""}
+          </span>
+
+          <h3>${escapeHtml(store.name)}</h3>
+
+          <div class="category">
+            ${escapeHtml(store.category)}
+          </div>
+
+          ${benefitSections}
+
+        </div>
+      `;
+    }
+
+    // -------------------------------------------------------
+    // 6. Google Maps 마커 생성 및 필터링
+    // -------------------------------------------------------
+
+    function filterAndRender() {
+      if (!map) return;
+
+      const mainVal = mainSelect.value;
+      const subVal = subSelect.value;
+
+      // 기존 마커 제거
+      currentMarkers.forEach(marker => {
+        marker.map = null;
+      });
+
+      currentMarkers = [];
+      currentInfoWindow.close();
+
+      // 선택한 단체 기준으로 필터
+      const filtered = partners.filter(item => {
+        const matchMain =
+          mainVal === "ALL" ||
+          item.orgType === mainVal;
+
+        const matchSub =
+          subVal === "ALL" ||
+          item.orgName === subVal;
+
+        return matchMain && matchSub;
+      });
+
+      // 같은 가게 ID의 복수 제휴를 하나의 마커로 묶기
+      const groupedStores = new Map();
+
+      filtered.forEach(item => {
+        if (!groupedStores.has(item.id)) {
+          groupedStores.set(item.id, {
+            id: item.id,
+            name: item.name,
+            category: item.category,
+            lat: item.lat,
+            lng: item.lng,
+            partnerships: []
+          });
+        }
+
+        groupedStores.get(item.id).partnerships.push(item);
+      });
+
+      // Google Maps 마커 생성
+      const collegeColors = {
+        "총학생회": "#DC2626",             // 빨강
+        "공학대학": "#2563EB",             // 파랑
+        "소프트융합대학": "#0F766E",       // 청록
+        "소프트웨어융합대학": "#0F766E",   // 청록
+        "첨단융합대학": "#7C3AED",         // 보라
+        "글로벌문화통상대학": "#B45309",   // 황갈색
+        "커뮤니케이션&컬쳐대학": "#BE185D", // 진분홍
+        "경상대학": "#15803D",             // 초록
+        "디자인대학": "#C2410C",           // 주황
+        "약학대학": "#4338CA",             // 남보라
+        "예체능대학": "#A21CAF",           // 자주
+        "LIONS칼리지": "#475569"           // 짙은 회색
+      };
+
+      groupedStores.forEach(store => {
+      
+      // 현재 표시하는 제휴 단체명에서 중복 제거
+      const orgNames = [
+        ...new Set(store.partnerships.map(p => p.orgName.trim()))
+      ];
+      
+      const hasMultipleOrgs = orgNames.length > 1;
+      const orgName = orgNames[0] || "";
+      
+      // 여러 단체와 제휴하면 회색, 하나면 해당 단체 색상
+      const pinColor = hasMultipleOrgs
+        ? "#64748B"
+        : collegeColors[orgName] || "#64748B";
+      
+      // 여러 단체와 제휴하면 +, 하나면 이름의 첫 글자
+      const pinLabel = hasMultipleOrgs
+        ? "+"
+        : Array.from(orgName)[0] || "?";
+
+        const pin = new PinElement({
+          background: pinColor,
+          borderColor: "#ffffff",
+          glyphColor: "#ffffff",
+          glyphText: pinLabel
+        });
+
+        const marker = new AdvancedMarkerElement({
+          position: {
+            lat: store.lat,
+            lng: store.lng
+          },
+          map: map,
+          title: store.name,
+          content: pin,
+          gmpClickable: true
+        });
+
+        currentMarkers.push(marker);
+
+        // 마커 클릭 시 Google InfoWindow 표시
+        marker.addEventListener("gmp-click", () => {
+          currentInfoWindow.close();
+
+          currentInfoWindow.setContent(
+            makeInfoWindowContent(store)
+          );
+
+          currentInfoWindow.open({
+            map: map,
+            anchor: marker
+          });
+        });
+      });
+    }
+
+    // -------------------------------------------------------
+    // 7. 드롭다운 이벤트
+    // -------------------------------------------------------
+
+    mainSelect.addEventListener("change", function() {
+      updateSubCategories();
+      filterAndRender();
+    });
+
+    subSelect.addEventListener("change", filterAndRender);
+
+    // Google Maps 로드 후 호출할 함수
+    window.initMap = initMap;
+
+  </script>
+
+  <!-- Google Maps JavaScript API -->
+  <!-- YOUR_GOOGLE_MAPS_API_KEY 부분을 본인 키로 교체 -->
+  <script
+    async
+    src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCXNwAAXYslr8o2Dx2N1T2vBxOw63_Xlcc&loading=async&callback=initMap&v=weekly&libraries=marker&language=ko">
+  </script>
+
+</body>
+</html>
