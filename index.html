@@ -407,6 +407,78 @@
     // -------------------------------------------------------
 
     async function initMap() {
+      function startCurrentLocation() {
+        if (!window.isSecureContext || !navigator.geolocation) {
+          console.warn("현재 위치를 사용하려면 HTTPS와 위치 기능이 필요합니다.");
+          return;
+        }
+      
+        // 현위치를 표시할 파란 점
+        const dot = document.createElement("div");
+        dot.style.cssText =
+          "width:18px;height:18px;border-radius:50%;background:#4285f4;" +
+          "border:3px solid white;box-shadow:0 0 6px rgba(0,0,0,0.35);";
+      
+        const userMarker = new AdvancedMarkerElement({
+          map: map,
+          title: "내 현재 위치",
+          zIndex: 1000,
+          anchorLeft: "-50%",
+          anchorTop: "-50%"
+        });
+      
+        userMarker.append(dot);
+      
+        let watchId = null;
+        let firstLocation = true;
+      
+        function beginWatching() {
+          if (watchId !== null) return;
+      
+          watchId = navigator.geolocation.watchPosition(
+            position => {
+              const location = {
+                lat: position.coords.latitude,
+                lng: position.coords.longitude
+              };
+      
+              userMarker.position = location;
+      
+              // 처음 한 번만 내 위치로 화면 이동
+              if (firstLocation) {
+                map.panTo(location);
+                firstLocation = false;
+              }
+            },
+            error => {
+              console.warn(
+                "현재 위치를 가져오지 못했습니다:",
+                error.message
+              );
+            },
+            {
+              enableHighAccuracy: true,
+              timeout: 15000,
+              maximumAge: 10000
+            }
+          );
+        }
+      
+        beginWatching();
+      
+        // 페이지를 나가면 위치 추적 중지
+        window.addEventListener("pagehide", () => {
+          if (watchId !== null) {
+            navigator.geolocation.clearWatch(watchId);
+            watchId = null;
+          }
+        });
+      
+        // 뒤로가기로 페이지가 복원되면 위치 추적 재개
+        window.addEventListener("pageshow", event => {
+          if (event.persisted) beginWatching();
+        });
+      }
       try {
         const [mapsLibrary, markerLibrary] = await Promise.all([
           google.maps.importLibrary("maps"),
@@ -436,7 +508,10 @@
 
         currentInfoWindow = new mapsLibrary.InfoWindow();
 
-        // CSV 불러오기
+        // 현위치 표시 시작
+        startCurrentLocation();
+
+        // txt 불러오기
         await loadPartnerData();
 
         // 마커 표시
