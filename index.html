@@ -213,69 +213,195 @@
     // -------------------------------------------------------
 
     async function loadPartnerData() {
-      const response = await fetch("./data/stores.csv");
-
-      if (!response.ok) {
-        throw new Error(
-          "stores.csv 파일을 불러오지 못했습니다. HTTP " +
-          response.status
-        );
-      }
-
-      const csvText = await response.text();
-
-      const result = Papa.parse(csvText, {
-        header: true,
-        skipEmptyLines: "greedy",
-        transformHeader: header =>
-          header.replace(/^\uFEFF/, "").trim()
-      });
-
-      const requiredFields = [
-        "id", "name", "category", "lat", "lng",
-        "orgType", "orgName", "benefit",
-        "condition", "period"
+      const files = [
+        ["총학생회 제휴", "총학생회"],
+        ["공학대학제휴.txt", "공학대학"],
+        ["소프트융합대학제휴.txt", "소프트융합대학"],
+        ["첨단융합대학제휴.txt", "첨단융합대학"],
+        ["글로벌문화통상대학제휴.txt", "글로벌문화통상대학"],
+        ["커뮤니케이션&컬쳐대학제휴.txt", "커뮤니케이션&컬쳐대학"],
+        ["경상대학제휴.txt", "경상대학"],
+        ["디자인대학제휴.txt", "디자인대학"],
+        ["약학대학제휴.txt", "약학대학"],
+        ["예체능대학제휴.txt", "예체능대학"],
+        ["LIONS칼리지제휴.txt", "LIONS칼리지"]
       ];
-
-      const fields = result.meta.fields || [];
-
-      if (!requiredFields.every(field => fields.includes(field))) {
-        throw new Error("CSV 파일의 열 이름을 확인하세요.");
+    
+      if (!window.OpenLocationCode) {
+        throw new Error("Plus Code 변환 코드를 불러오지 못했습니다.");
       }
-
-      if (result.errors.length) {
-        throw new Error("CSV 형식 오류가 있습니다.");
-      }
-
-      partners = result.data.map(row => ({
-        id: String(row.id ?? "").trim(),
-        name: String(row.name ?? "").trim(),
-        category: String(row.category ?? "").trim(),
-        lat: Number(row.lat),
-        lng: Number(row.lng),
-        orgType: String(row.orgType ?? "").trim(),
-        orgName: String(row.orgName ?? "").trim(),
-        benefit: String(row.benefit ?? "").trim(),
-        condition: String(row.condition ?? "").trim(),
-        period: String(row.period ?? "").trim()
-      })).filter(item => {
-        // 위치와 필수 정보가 없는 행은 제외
-        return (
-          item.id &&
-          item.name &&
-          ["총학생회", "단과대", "학과", "동아리"]
-            .includes(item.orgType) &&
-          item.orgName &&
-          Number.isFinite(item.lat) &&
-          Number.isFinite(item.lng) &&
-          item.lat >= -90 && item.lat <= 90 &&
-          item.lng >= -180 && item.lng <= 180
+    
+      const categories = new Set([
+        "식당", "카페", "술집", "주류", "기타", "여가", "생활",
+        "교육", "의료", "뷰티", "복지", "스포츠", "스터디카페"
+      ]);
+    
+      // TXT에 적힌 위도·경도 또는 Plus Code 읽기
+      function readPosition(text) {
+        const coord = text.match(
+          /\[\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*\]/
         );
-      });
-
+    
+        if (coord) {
+          const lat = Number(coord[1]);
+          const lng = Number(coord[2]);
+    
+          if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+            return { lat, lng, token: coord[0] };
+          }
+    
+          return null;
+        }
+    
+        const found = text.match(
+          /[23456789CFGHJMPQRVWX0]{2,8}\+[23456789CFGHJMPQRVWX]{2,7}/i
+        );
+    
+        if (!found) return null;
+    
+        const olc = window.OpenLocationCode;
+        let full = found[0].toUpperCase();
+    
+        if (olc.isShort(full)) {
+          // 지역명이 없는 짧은 코드는 이 자료의 기준 지역인 ERICA 사용
+          const ref = /서울/.test(text)
+            ? [37.5665, 126.9780]
+            : /수원/.test(text)
+              ? [37.2636, 127.0286]
+              : [37.2972, 126.8350];
+    
+          full = olc.recoverNearest(full, ref[0], ref[1]);
+        }
+    
+        if (!olc.isFull(full)) return null;
+    
+        const area = olc.decode(full);
+    
+        return {
+          lat: area.latitudeCenter,
+          lng: area.longitudeCenter,
+          token: found[0]
+        };
+      }
+    
+      const results = await Promise.all(
+        files.map(async ([file, orgName]) => {
+          const response = await fetch("./" + encodeURIComponent(file));
+    
+          if (!response.ok) {
+            throw new Error(file + " 읽기 실패: " + response.status);
+          }
+    
+          const text = (await response.text()).replace(/^\uFEFF/, "");
+          const records = [];
+    
+          let category = "기타";
+          let current = null;
+    
+          for (const raw of text.split(/\r?\n/)) {
+            const line = raw.trim();
+    
+            if (!line) continue;
+    
+            // 별도 줄에 적힌 업종 처리
+            if (categories.has(line)) {
+              category = line === "주류" ? "술집" : line;
+              current = null;
+              continue;
+            }
+    
+            // 1. / 1) / 9-1) 등의 번호 제거
+            const clean = line.replace(/^\d+(?:-\d+)?[.)]\s*/, "");
+            const entry = clean.match(/^(.+?)\s+-\s*(.*)$/);
+    
+            if (entry) {
+              let name = entry[1].trim();
+              let kind = category;
+    
+              const tag = name.match(/\(([^()]*)\)\s*$/);
+    
+              if (tag && categories.has(tag[1])) {
+                kind = tag[1] === "주류" ? "술집" : tag[1];
+                name = name.slice(0, tag.index).trim();
+              }
+    
+              current = {
+                name,
+                category: kind,
+                body: entry[2],
+                file,
+                orgName
+              };
+    
+              records.push(current);
+            } else if (current) {
+              // 여러 줄로 적힌 혜택을 앞 항목에 이어 붙이기
+              current.body += "\n" + line;
+            }
+          }
+    
+          return records.map(item => {
+            // 원자료에서 두 업체가 한 줄에 합쳐진 항목은 별도 확인
+            const ambiguous =
+              item.name === "에비수" &&
+              item.body.includes("신전떡볶이 -");
+    
+            const pos = ambiguous ? null : readPosition(item.body);
+            let benefit = item.body;
+    
+            if (pos) {
+              benefit = benefit
+                .replace(
+                  /\[[^\]]*\]/g,
+                  part => part.includes(pos.token) ? "" : part
+                )
+                .replace(pos.token, "")
+                .trim();
+            }
+    
+            return {
+              ...item,
+    
+              // 업체명과 좌표가 같은 제휴를 같은 마커로 묶기
+              id:
+                item.name.replace(/\s+/g, "") + "|" +
+                (pos
+                  ? pos.lat.toFixed(6) + "," + pos.lng.toFixed(6)
+                  : item.file),
+    
+              lat: pos ? pos.lat : null,
+              lng: pos ? pos.lng : null,
+    
+              orgType:
+                item.orgName === "총학생회" ? "총학생회" : "단과대",
+    
+              benefit,
+              condition: "위 혜택 내용의 조건을 확인하세요.",
+              period: "TXT 원문에 별도 기간 표기 없음"
+            };
+          });
+        })
+      );
+    
+      const all = results.flat();
+    
+      // 좌표가 있는 제휴만 지도에 표시
+      partners = all.filter(
+        item => item.lat !== null && item.lng !== null
+      );
+    
+      // 위치가 없는 항목은 별도로 보관
+      window.unmappedPartners = all.filter(
+        item => item.lat === null || item.lng === null
+      );
+    
+      console.info(
+        "지도 표시 제휴:", partners.length,
+        "위치 확인 필요:", window.unmappedPartners.length
+      );
+    
       updateSubCategories();
     }
-
     // -------------------------------------------------------
     // 3. Google Maps 초기화
     // -------------------------------------------------------
@@ -321,7 +447,7 @@
 
         alert(
           "지도를 불러오지 못했습니다.\n" +
-          "Google Maps API 설정과 CSV 파일을 확인하세요."
+          "Google Maps API 설정과 TXT 파일, Plus Code 라이브러리를 확인하세요."
         );
       }
     }
