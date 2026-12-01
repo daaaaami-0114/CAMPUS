@@ -293,7 +293,6 @@ function initMap() {
     { name: "더술", org: "경상대학", category: "술집", plusCode: resolvePlusCode("8R2R+48 안산시 경기도"), benefit: "2,3인 테이블당 음료수 1개 or 4인 이상 방문 시 서비스 메뉴 제공, 현금/계좌이체 시 10% 할인" },
     { name: "더치킨", org: "경상대학", category: "술집", plusCode: resolvePlusCode("7RXQ+WM 안산시 경기도"), benefit: "위풍당닭 or 사계천왕 or 치뽀끼 주문 시 감자튀김 서비스 제공" },
   ];
-
   // 3. 같은 좌표(Plus Code 변환 위치)의 제휴업체들을 그룹화해 마커 표시
   const groupedByPosition = new Map();
 
@@ -309,6 +308,10 @@ function initMap() {
       });
     }
     groupedByPosition.get(key).items.push(store);
+  });
+
+  const hoverWindow = new google.maps.InfoWindow({
+    disableAutoPan: true,
   });
 
   groupedByPosition.forEach(({ position, items }) => {
@@ -334,21 +337,39 @@ function initMap() {
 
     const uniqueStores = Array.from(mergedByName.values());
 
-    // 마우스 커서를 올렸을 때 "업체명 (단과대1, 단과대2)" 형태로 표시
-    const hoverText = uniqueStores
-      .map((s) => `${s.name} (${s.orgs.join(", ")})`)
-      .join(" / ");
-
     const marker = new google.maps.Marker({
       map: map,
       position: position,
-      title: hoverText,
+    });
+
+    const hoverHtml = `
+      <div style="padding:4px 6px; max-width:260px; line-height:1.45; font-family:sans-serif;">
+        ${uniqueStores
+          .map(
+            (s) => `
+          <div style="margin-bottom:6px;">
+            <div style="font-weight:700; font-size:13px; color:#111;">${s.name}</div>
+            <div style="font-size:11px; color:#1a73e8;">제휴 단과대: ${s.orgs.join(", ")}</div>
+          </div>
+        `
+          )
+          .join("")}
+      </div>
+    `;
+
+    marker.addListener("mouseover", () => {
+      hoverWindow.setContent(hoverHtml);
+      hoverWindow.open(map, marker);
+    });
+
+    marker.addListener("mouseout", () => {
+      hoverWindow.close();
     });
 
     marker.addListener("click", () => {
+      hoverWindow.close();
       const listHtml = uniqueStores
         .map((store) => {
-          const orgBadges = store.orgs.join(", ");
           const benefitHtml = store.entries
             .map(
               (entry) => `
@@ -364,7 +385,7 @@ function initMap() {
               <div style="font-size:11px; color:#666;">${store.category}</div>
               <div style="font-weight:700; font-size:14px; margin:2px 0;">${store.name}</div>
               <div style="font-size:12px; color:#1a73e8; margin:2px 0;">
-                제휴 단과대: ${orgBadges}
+                제휴 단과대: ${store.orgs.join(", ")}
               </div>
               ${benefitHtml}
             </div>
