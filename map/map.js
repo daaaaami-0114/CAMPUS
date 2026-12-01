@@ -294,23 +294,87 @@ function initMap() {
     { name: "더치킨", org: "경상대학", category: "술집", plusCode: resolvePlusCode("7RXQ+WM 안산시 경기도"), benefit: "위풍당닭 or 사계천왕 or 치뽀끼 주문 시 감자튀김 서비스 제공" },
   ];
 
-  // 3. Plus Code를 좌표로 변환해 마커 표시
+  // 3. 같은 좌표(Plus Code 변환 위치)의 제휴업체들을 그룹화해 마커 표시
+  const groupedByPosition = new Map();
+
   stores.forEach((store) => {
     const position = decodePlusCode(store.plusCode);
     if (!position) return;
 
+    const key = `${position.lat.toFixed(6)},${position.lng.toFixed(6)}`;
+    if (!groupedByPosition.has(key)) {
+      groupedByPosition.set(key, {
+        position,
+        items: [],
+      });
+    }
+    groupedByPosition.get(key).items.push(store);
+  });
+
+  groupedByPosition.forEach(({ position, items }) => {
+    const mergedByName = new Map();
+    items.forEach((store) => {
+      if (!mergedByName.has(store.name)) {
+        mergedByName.set(store.name, {
+          name: store.name,
+          category: store.category,
+          orgs: [],
+          entries: [],
+        });
+      }
+      const group = mergedByName.get(store.name);
+      if (!group.orgs.includes(store.org)) {
+        group.orgs.push(store.org);
+      }
+      group.entries.push({
+        org: store.org,
+        benefit: store.benefit,
+      });
+    });
+
+    const uniqueStores = Array.from(mergedByName.values());
+
+    // 마우스 커서를 올렸을 때 "업체명 (단과대1, 단과대2)" 형태로 표시
+    const hoverText = uniqueStores
+      .map((s) => `${s.name} (${s.orgs.join(", ")})`)
+      .join(" / ");
+
     const marker = new google.maps.Marker({
       map: map,
       position: position,
-      title: store.name,
+      title: hoverText,
     });
 
     marker.addListener("click", () => {
+      const listHtml = uniqueStores
+        .map((store) => {
+          const orgBadges = store.orgs.join(", ");
+          const benefitHtml = store.entries
+            .map(
+              (entry) => `
+              <div style="margin-top:4px; font-size:12px; color:#222;">
+                <span style="font-weight:600; color:#444;">[${entry.org}]</span> ${entry.benefit}
+              </div>
+            `
+            )
+            .join("");
+
+          return `
+            <div style="padding:7px 0; border-bottom:1px solid #eee;">
+              <div style="font-size:11px; color:#666;">${store.category}</div>
+              <div style="font-weight:700; font-size:14px; margin:2px 0;">${store.name}</div>
+              <div style="font-size:12px; color:#1a73e8; margin:2px 0;">
+                제휴 단과대: ${orgBadges}
+              </div>
+              ${benefitHtml}
+            </div>
+          `;
+        })
+        .join("");
+
       infoWindow.setContent(`
-        <div style="padding:8px; max-width:260px; line-height:1.4;">
-          <div style="font-size:11px; color:#555;">${store.org} · ${store.category}</div>
-          <h3 style="margin:4px 0;">${store.name}</h3>
-          <p style="margin:0; font-size:13px;">혜택: ${store.benefit}</p>
+        <div style="padding:6px 8px; max-width:320px; max-height:280px; overflow-y:auto; line-height:1.45;">
+          ${listHtml}
         </div>
       `);
       infoWindow.open(map, marker);
