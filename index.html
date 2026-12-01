@@ -671,21 +671,38 @@
       });
 
       // Google Maps 마커 생성
-      groupedStores.forEach(store => {
-        const types = [
-          ...new Set(
-            store.partnerships.map(p => p.orgType)
-          )
-        ];
-
-        const type =
-          types.length === 1 ? types[0] : "복수";
-
-        const pinColor =
-          orgColors[type] || "#64748b";
-
-        const pinLabel =
-          orgLabels[type] || "+";
+      const collegeColors = {
+        "총학생회": "#DC2626",             // 빨강
+        "공학대학": "#2563EB",             // 파랑
+        "소프트융합대학": "#0F766E",       // 청록
+        "소프트웨어융합대학": "#0F766E",   // 청록
+        "첨단융합대학": "#7C3AED",         // 보라
+        "글로벌문화통상대학": "#B45309",   // 황갈색
+        "커뮤니케이션&컬쳐대학": "#BE185D", // 진분홍
+        "경상대학": "#15803D",             // 초록
+        "디자인대학": "#C2410C",           // 주황
+        "약학대학": "#4338CA",             // 남보라
+        "예체능대학": "#A21CAF",           // 자주
+        "LIONS칼리지": "#475569"           // 짙은 회색
+      };
+      
+      // 현재 표시하는 제휴 단체명에서 중복 제거
+      const orgNames = [
+        ...new Set(store.partnerships.map(p => p.orgName.trim()))
+      ];
+      
+      const hasMultipleOrgs = orgNames.length > 1;
+      const orgName = orgNames[0] || "";
+      
+      // 여러 단체와 제휴하면 회색, 하나면 해당 단체 색상
+      const pinColor = hasMultipleOrgs
+        ? "#64748B"
+        : collegeColors[orgName] || "#64748B";
+      
+      // 여러 단체와 제휴하면 +, 하나면 이름의 첫 글자
+      const pinLabel = hasMultipleOrgs
+        ? "+"
+        : Array.from(orgName)[0] || "?";
 
         const pin = new PinElement({
           background: pinColor,
